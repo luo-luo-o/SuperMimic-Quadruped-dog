@@ -1,0 +1,13 @@
+joint_name,axis,servo_id,model_sign,reference_unit,mechanical_min_unit,mechanical_max_unit,safe_min_unit,safe_max_unit,check_pose,notes,direction_on_increase,direction_on_decrease,reference_deg,model_offset_deg
+FL_hip_joint,X,3,-1,500,,,,,,,right,left,0,0
+FL_thigh_joint,Y,7,-1,500,,,,,,,forward,backward,0,0
+FL_calf_joint,Y,11,1,500,,,,,,,down,up,0,-74.5
+FR_hip_joint,X,4,-1,500,,,,,,,right,left,0,0
+FR_thigh_joint,Y,8,1,500,,,,,,,backward,forward,0,0
+FR_calf_joint,Y,12,-1,500,,,,,,,up,down,0,-74.5
+RL_hip_joint,X,2,-1,500,,,,,,,right,left,0,0
+RL_thigh_joint,Y,6,-1,500,,,,,,,forward,backward,0,0
+RL_calf_joint,Y,10,1,500,,,,,,,down,up,0,-74.5
+RR_hip_joint,X,1,-1,500,,,,,,,right,left,0,0
+RR_thigh_joint,Y,5,1,500,,,,,,,backward,forward,0,0
+RR_calf_joint,Y,9,-1,500,,,,,,,up,down,0,-74.5

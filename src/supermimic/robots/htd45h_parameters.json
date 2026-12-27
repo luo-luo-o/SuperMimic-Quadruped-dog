@@ -1,0 +1,92 @@
+{
+  "version": 5,
+  "servo_model": "HTD-45H",
+  "reference_pose": "kneeling_500",
+  "hardware_ready": false,
+  "mechanical_limits_status": "pending_review",
+  "angle_scale_deg_per_unit": 0.257142857,
+  "position_resolution_unit": 1,
+  "left_rear_estimates": {
+    "deadband_unit": 3,
+    "startup_threshold_unit": 4,
+    "backlash_unit": 1,
+    "nominal_speed_deg_s": 333.33,
+    "nominal_voltage_v": 11.1,
+    "fopdt": {
+      "source_servo_id": 6,
+      "shared_with_servo_ids": [
+        2,
+        10
+      ],
+      "K": 0.7,
+      "T_s": 0.1,
+      "K_T_status": "inherited",
+      "L_s": null,
+      "L_status": "pending_review",
+      "training_total_delay_s": 0.1,
+      "historical_effective_L_s": 0.445,
+      "historical_L_range_s": [
+        0.41,
+        0.48
+      ],
+      "historical_T_range_s": [
+        0.07,
+        0.13
+      ],
+      "historical_command_duration_ms": 500,
+      "historical_step_unit": 10
+    }
+  },
+  "historical_system_measurements": {
+    "voltage_v": 10.02,
+    "static_current_a": [
+      0.07,
+      0.08
+    ],
+    "motion_peak_current_a_approx": 0.15,
+    "static_power_w": [
+      0.7014,
+      0.8016
+    ],
+    "motion_peak_power_w_approx": 1.503
+  },
+  "user_confirmed_geometry": {
+    "thigh_axis_to_knee_mm_approx": 120,
+    "knee_to_foot_center_along_calf_mm_approx": 140,
+    "all_calves_at_500": "body_horizontal_toward_head",
+    "calf_model_offset_deg": -74.5,
+    "calf_body_to_foot_line_deg": 15.5,
+    "thighs_at_500": "vertical",
+    "hip_tilt_at_500": "approximately_zero"
+  },
+  "zero_unit": 500,
+  "zero_deg": 0,
+  "angle_frame": "kneeling_relative_joint",
+  "joint_limits_relative_deg": {
+    "hip": null,
+    "thigh": null,
+    "calf": null
+  },
+  "slow_walk_design": {
+    "hardware_verified": false,
+    "stance_depth_mm": 180,
+    "swing_lift_mm": 40,
+    "fore_aft_half_span_mm": 50,
+    "lateral_half_span_at_stance_mm_assumed": 30,
+    "hip_axis_offset_assumed_mm": 0,
+    "relative_joint_ranges_deg": {
+      "hip": [
+        -9.594068,
+        9.594068
+      ],
+      "thigh": [
+        32.991301,
+        70.046763
+      ],
+      "calf": [
+        -40.876934,
+        -13.965108
+      ]
+    }
+  }
+}

@@ -37,7 +37,16 @@ def get_entity_cfg(domain_randomization: bool = True, stiffness: float = 40.0):
     from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
     from mjlab.utils.spec_config import CollisionCfg
 
-    del domain_randomization
+    from .htd45h import delay_substeps_from_env, eval_delay_substeps, profile
+    mode = profile()
+    lo, hi = delay_substeps_from_env(0.005)
+    if not domain_randomization:
+        lo = hi = eval_delay_substeps(0.005)
+    actuator = BuiltinPositionActuatorCfg
+    if mode == "servo":
+        from .htd45h_actuator import ServoCfg
+        actuator = ServoCfg
+    delay_kwargs = {"delay_min_lag": lo, "delay_max_lag": hi, "delay_hold_prob": 1.0} if hi > 0 else {}
     return EntityCfg(
         init_state=EntityCfg.InitialStateCfg(pos=(0,0,STAND_Z+0.01),joint_pos=dict(HOME),joint_vel={'.*':0.0}),
         collisions=(CollisionCfg(geom_names_expr=(r'.*_collision',),contype=1,conaffinity=1,
@@ -46,8 +55,8 @@ def get_entity_cfg(domain_randomization: bool = True, stiffness: float = 40.0):
                    friction={r'.*_foot_collision':(0.8,0.005,0.0005)}),),
         spec_fn=get_spec,
         articulation=EntityArticulationInfoCfg(
-            actuators=(BuiltinPositionActuatorCfg(target_names_expr=(r'.*_joint',),
-                stiffness=stiffness,damping=stiffness/40.0,effort_limit=2.2),),
+            actuators=(actuator(target_names_expr=(r'.*_joint',),
+                stiffness=stiffness,damping=stiffness/40.0,effort_limit=2.2,**delay_kwargs),),
             soft_joint_pos_limit_factor=1.0),
     )
 
@@ -59,6 +68,10 @@ def dog_spec(stiffness: float | None = None):
     names = [mujoco.mj_id2name(model,mujoco.mjtObj.mjOBJ_BODY,i) for i in range(1,model.nbody)]
     swap = {'FL_':'FR_','FR_':'FL_','RL_':'RR_','RR_':'RL_'}
     body_map = {n:next((n.replace(a,b) for a,b in swap.items() if n.startswith(a)),n) for n in names}
+    from .htd45h import delay_substeps_from_env
+    delay_range = delay_substeps_from_env(0.005)
+    delay_mid = 0.5 * (delay_range[0] + delay_range[1])
+    delay_scale = max(0.5 * (delay_range[1] - delay_range[0]), 1.0)
     kp = 40.0 if stiffness is None else float(stiffness)
     return replace(base,
         name='dog',xml_path=XML,joint_names=JOINT_NAMES,root_body='trunk',anchor_body='trunk',
@@ -70,10 +83,11 @@ def dog_spec(stiffness: float | None = None):
             err_scale=(0.01,0.05,0.1,1.0,0.1,3.0),
             out_scale=(0.05,1.0,3.0,0.001,0.005,0.02),
             in_scale=(0.2,1.0,0.5,1.0,1.0,2.5),
-            xi_friction=(0.75,0.45),xi_bias=(0.0,0.01),xi_com=(0.0,0.015)),
+            xi_friction=(0.75,0.45),xi_bias=(0.0,0.01),xi_com=(0.0,0.015),
+            xi_delay=(delay_mid,delay_scale)),
         dr=DomainRandomization(friction_range=(0.3,1.2),encoder_bias=0.01,
             com_offset=((-0.015,0.015),(-0.01,0.01),(-0.01,0.01)),
-            action_delay_substeps=(0,0),eval_friction=0.8),
+            action_delay_substeps=delay_range,eval_friction=0.8),
         reset_noise=ResetNoise(pose_range={'x':(-0.015,0.015),'y':(-0.015,0.015),
             'z':(-0.003,0.003),'roll':(-0.1,0.1),'pitch':(-0.1,0.1),'yaw':(-0.2,0.2)},
             velocity_range={'x':(-0.25,0.25),'y':(-0.25,0.25),'z':(-0.1,0.1),
