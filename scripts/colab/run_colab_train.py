@@ -647,6 +647,7 @@ def main() -> None:
         help="allow >1000 iterations on Tesla T4 (blocked by default to avoid wasting Compute Units)",
     )
     parser.add_argument("--skip-sha-verify", action="store_true", help="skip .sha256 archive verification")
+    parser.add_argument("--skip-queue", action="store_true", help="internal: execute single run without reading colab_queue.json")
     args = parser.parse_args()
 
     gpu_info = detect_gpu()
@@ -692,6 +693,46 @@ def main() -> None:
             f"[INFO] Storage: github ({args.gh_repo} | dataset={args.gh_dataset_tag} | run={run_tag})",
             flush=True,
         )
+        if not args.eval_only and not args.skip_queue:
+            queue_path = Path("/content/gh_cache/colab_queue.json")
+            if gh_store.download_asset(args.gh_dataset_tag, "colab_queue.json", queue_path):
+                jobs = json.loads(queue_path.read_text(encoding="utf-8"))
+                if isinstance(jobs, list) and jobs:
+                    print(f"[QUEUE] Loaded {len(jobs)} queued job(s) from {args.gh_dataset_tag}/colab_queue.json", flush=True)
+                    for idx, job in enumerate(jobs, 1):
+                        j_name = str(job["run_name"])
+                        j_tag = str(job.get("gh_run_tag") or f"run-{j_name}")
+                        rel = gh_store.get_release(j_tag)
+                        assets = {a.get("name") for a in (rel or {}).get("assets", [])}
+                        if "colab_run_meta.json" in assets and "ckpt_latest.pt" in assets:
+                            print(f"[QUEUE] ({idx}/{len(jobs)}) Skip completed run {j_name} ({j_tag})", flush=True)
+                            continue
+                        j_cmd = [
+                            sys.executable,
+                            str(Path(__file__).resolve()),
+                            "--skip-queue",
+                            "--run-name", j_name,
+                            "--robot", str(job.get("robot", args.robot)),
+                            "--preset", str(job.get("preset", args.preset)),
+                            "--storage", "github",
+                            "--gh-repo", args.gh_repo,
+                            "--gh-dataset-tag", args.gh_dataset_tag,
+                            "--gh-token-env", args.gh_token_env,
+                            "--dog-profile", str(job.get("dog_profile", "baseline")),
+                            "--total-iterations", str(job.get("total_iterations", args.total_iterations)),
+                            "--checkpoint-interval", str(job.get("checkpoint_interval", args.checkpoint_interval)),
+                            "--max-hours", str(job.get("max_hours", args.max_hours)),
+                        ]
+                        if job.get("dog_delay_ms") not in (None, ""):
+                            j_cmd.extend(["--dog-delay-ms", str(job["dog_delay_ms"])])
+                        if job.get("eval_holdout", True):
+                            j_cmd.append("--eval-holdout")
+                        print(f"\n[QUEUE] ({idx}/{len(jobs)}) Launching {j_name} (profile={job.get('dog_profile')}, delay_ms={job.get('dog_delay_ms')})", flush=True)
+                        res = subprocess.run(j_cmd, cwd=REPO_ROOT, env=os.environ.copy())
+                        if res.returncode != 0:
+                            raise SystemExit(res.returncode)
+                    print("\n[QUEUE] All queued jobs finished!", flush=True)
+                    return
     else:
         print(f"[INFO] Storage: drive ({args.drive_root})", flush=True)
 
