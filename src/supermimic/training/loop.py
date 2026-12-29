@@ -152,6 +152,7 @@ class Trainer:
             {
                 "iteration": self.iteration,
                 "num_updates": self.num_updates,
+                "wm_input": self.recorder.wm_input,
                 "wm": self.wm.state_dict(),
                 "policy": self.policy.state_dict(),
                 "critic": self.critic.state_dict(),
@@ -167,6 +168,8 @@ class Trainer:
 
     def load(self, path: Path) -> None:
         ck = torch.load(path, map_location=self.device, weights_only=False)
+        if ck.get("wm_input", "raw") != self.recorder.wm_input:
+            raise ValueError("Checkpoint WM input differs from DOG_WM_INPUT. Start a new run.")
         self.wm.load_state_dict(ck["wm"])
         self.policy.load_state_dict(ck["policy"])
         critic_upgraded = Critic.upgrade_state_dict(ck["critic"], feat_dim=self.critic.feat_dim, xi_dim=self.critic.xi_dim)

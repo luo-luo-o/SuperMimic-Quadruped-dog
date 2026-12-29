@@ -54,4 +54,22 @@ class Servo(Actuator):
             return torch.where(self.response.valid, self.response.output, cmd.pos)
         if self.response is None:
             return cmd.position_target
-        return self.response.step(cmd.position_target, cmd.pos)
+        if not getattr(self, "record_ctrl", False):
+            return self.response.step(cmd.position_target, cmd.pos)
+        r = self.response
+        if (self.last_step - 1) % 4 == 0:
+            # 在响应更新前保存工作点。复位行不保留上一回合的任何状态。
+            q = cmd.pos
+            valid = r.valid if r.valid is not None else torch.zeros_like(q, dtype=torch.bool)
+            self.started = valid[:, 0].clone()
+            self.initial = torch.stack((
+                torch.where(valid, r.origin, q) if r.valid is not None else q,
+                torch.where(valid, r.accepted, 0.) if r.valid is not None else torch.zeros_like(q),
+                torch.where(valid, r.output, q) if r.valid is not None else q,
+            ), 1)
+            self.controls = []
+        ctrl = r.step(cmd.position_target, cmd.pos)
+        self.controls.append(ctrl)
+        if len(self.controls) == 4:
+            self.ctrl = torch.stack(self.controls, 1)
+        return ctrl

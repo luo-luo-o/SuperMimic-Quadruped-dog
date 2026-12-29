@@ -635,6 +635,10 @@ def main() -> None:
         help="HTD-45H actuator/delay profile exported as DOG_PROFILE (default: baseline)",
     )
     parser.add_argument(
+        "--dog-wm-input", choices=["raw", "servo"], default="raw",
+        help="World model input: issued action or effective servo control",
+    )
+    parser.add_argument(
         "--dog-delay-ms",
         default="",
         help="Single total delay in ms (or min,max) exported as DOG_DELAY_MS",
@@ -719,6 +723,7 @@ def main() -> None:
                             "--gh-dataset-tag", args.gh_dataset_tag,
                             "--gh-token-env", args.gh_token_env,
                             "--dog-profile", str(job.get("dog_profile", "baseline")),
+                            "--dog-wm-input", str(job.get("dog_wm_input", args.dog_wm_input)),
                             "--total-iterations", str(job.get("total_iterations", args.total_iterations)),
                             "--checkpoint-interval", str(job.get("checkpoint_interval", args.checkpoint_interval)),
                             "--max-hours", str(job.get("max_hours", args.max_hours)),
@@ -775,12 +780,13 @@ def main() -> None:
     env["MUJOCO_GL"] = "egl"
     env["PYTHONUNBUFFERED"] = "1"
     env["DOG_PROFILE"] = args.dog_profile
+    env["DOG_WM_INPUT"] = args.dog_wm_input
     if args.dog_delay_ms.strip():
         env["DOG_DELAY_MS"] = args.dog_delay_ms.strip()
     else:
         env.pop("DOG_DELAY_MS", None)
     print(
-        f"[INFO] Dog actuator profile: DOG_PROFILE={env['DOG_PROFILE']} "
+        f"[INFO] Dog actuator profile: DOG_WM_INPUT={args.dog_wm_input} DOG_PROFILE={env['DOG_PROFILE']} "
         f"DOG_DELAY_MS={env.get('DOG_DELAY_MS', '(default)')}",
         flush=True,
     )
@@ -882,6 +888,7 @@ def main() -> None:
             "run_name": args.run_name,
             "robot": args.robot,
             "dog_profile": args.dog_profile,
+            "dog_wm_input": args.dog_wm_input,
             "dog_delay_ms": args.dog_delay_ms.strip() or ("100" if args.dog_profile != "baseline" else "0"),
             "storage_mode": storage_mode,
             "gh_repo": args.gh_repo if storage_mode == "github" else None,

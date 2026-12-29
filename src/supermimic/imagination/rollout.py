@@ -73,6 +73,7 @@ def imagine(
     hist = [add_noise(heads.observation(start.hist_states[i], start.hist_actions[i], start.xi)) for i in range(start.hist_states.shape[0])]
     s = start.state
     frame = start.frame.clone()
+    servo = start.servo
     a_prev = start.prev_action
     c = torch.ones(n, device=device)
 
@@ -105,7 +106,11 @@ def imagine(
     for t in range(horizon):
         obs_flat = flatten_history_term_major(torch.stack(hist, 0), obs_terms)
         a = policy(obs_flat, goals[-1])
-        s_next, r, term_vec, logits, obs_clean, anchor_pose = step_fn(s, a, a_prev, start.xi, start.immune, ref)
+        args = (s, a, a_prev, start.xi, start.immune, ref)
+        if servo is None:
+            s_next, r, term_vec, logits, obs_clean, anchor_pose = step_fn(*args)
+        else:
+            s_next, r, term_vec, logits, obs_clean, anchor_pose, servo = step_fn(*args, servo)
         d = torch.sigmoid(logits)
         c = c * (1.0 - d)
         term_sum += term_vec.detach().mean(-1)

@@ -12,6 +12,7 @@ Hook usage (see ``mjlab/managers/recorder_manager.py``):
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -38,7 +39,21 @@ class ReplayRecorder(RecorderTerm):
         self.state_dim = self.state_io.state_dim
         self.act_dim = int(env.action_manager.total_action_dim)
         self.xi_dim = self.ctx.xi_dim
-        self.buffer = ReplayBuffer(n, int(p["capacity"]), self.state_dim, self.act_dim, self.xi_dim, env.device)
+        self.wm_input = os.getenv("DOG_WM_INPUT", "raw")
+        self.servo = None
+        lag = 0
+        if self.wm_input == "servo":
+            from supermimic.robots.htd45h_actuator import Servo
+
+            act = self.ctx.robot.actuators[0]
+            if not isinstance(act, Servo) or not self.ctx.action_delay or env.cfg.decimation != 4:
+                raise ValueError("Servo WM requires dog servo profile, delay randomization and decimation 4")
+            self.servo = act
+            act.record_ctrl = True
+            lag = act.cfg.delay_max_lag
+        elif self.wm_input != "raw":
+            raise ValueError("DOG_WM_INPUT must be raw or servo")
+        self.buffer = ReplayBuffer(n, int(p["capacity"]), self.state_dim, self.act_dim, self.xi_dim, env.device, servo_lag=lag)
         self.prev_s = torch.zeros(n, self.state_dim, device=env.device)
         self.prev_xi = torch.zeros(n, self.xi_dim, device=env.device)
         self.prev_immune = torch.zeros(n, dtype=torch.bool, device=env.device)
@@ -73,8 +88,10 @@ class ReplayRecorder(RecorderTerm):
 
     def _write_rows(self, ids: torch.Tensor, done_next: torch.Tensor) -> None:
         env = self._env
+        act = self.servo
         self.buffer.add(
             ids,
+            servo=None if act is None else (act.initial[ids], act.started[ids], act.ctrl[ids]),
             s=self.prev_s[ids],
             a=env.action_manager.action[ids],
             a_exec=self.action_term.executed_raw[ids],

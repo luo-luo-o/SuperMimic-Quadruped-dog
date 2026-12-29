@@ -14,6 +14,8 @@ from dataclasses import dataclass
 
 import torch
 
+from supermimic.robots.servo_transition import ServoState
+
 
 @dataclass
 class WindowBatch:
@@ -25,6 +27,8 @@ class WindowBatch:
     reward: torch.Tensor  # (k, n)
     done: torch.Tensor  # (k, n) termination label of states 1..k
     frame: torch.Tensor  # (k, n) target frame of each transition
+    servo: ServoState | None = None
+    ctrl: torch.Tensor | None = None  # (k, n, 4, 12)
 
 
 @dataclass
@@ -36,14 +40,24 @@ class StartBatch:
     prev_action: torch.Tensor  # (n, A) clean action of the previous step (0 at episode start)
     hist_states: torch.Tensor  # (hist, n, S) states s_{t-hist+1..t} (backfilled at episode start)
     hist_actions: torch.Tensor  # (hist, n, A) clean actions a_{t-hist..t-1} aligned with hist_states' obs
+    servo: ServoState | None = None
 
 
 class ReplayBuffer:
-    def __init__(self, num_envs: int, capacity: int, state_dim: int, act_dim: int, xi_dim: int, device):
+    def __init__(self, num_envs: int, capacity: int, state_dim: int, act_dim: int, xi_dim: int, device, *, servo_lag=0):
         self.E, self.T = num_envs, capacity
         self.device = torch.device(device)
         E, T = num_envs, capacity
         f = lambda *shape: torch.zeros(E, T, *shape, device=self.device)  # noqa: E731
+        self.depth = (servo_lag + 3) // 4
+        if self.depth:
+            if act_dim != 12 or xi_dim != 17 or T <= self.depth:
+                raise ValueError("Invalid dog servo replay dimensions")
+            self.response = f(3, act_dim)
+            self.ctrl = f(4, act_dim)
+            self.started = torch.zeros(E, T, dtype=torch.bool, device=self.device)
+            self.ready = torch.zeros_like(self.started)
+            self.streak = torch.zeros(E, dtype=torch.long, device=self.device)
         self.s = f(state_dim)
         self.a = f(act_dim)
         self.a_exec = f(act_dim)
@@ -67,7 +81,7 @@ class ReplayBuffer:
     # ------------------------------------------------------------------ writes
 
     @torch.no_grad()
-    def add(self, env_ids, s, a, a_exec, xi, r, done, frame, clip, terminal, ep_start, immune=None, cut=None) -> None:
+    def add(self, env_ids, s, a, a_exec, xi, r, done, frame, clip, terminal, ep_start, immune=None, cut=None, servo=None) -> None:
         p = self.ptr[env_ids]
         self.s[env_ids, p] = s
         self.a[env_ids, p] = a
@@ -84,6 +98,25 @@ class ReplayBuffer:
         self.cut[env_ids, p] = False if cut is None else cut
         # A non-finite state or action poisons every window through it: leave the row invalid.
         self.valid[env_ids, p] = torch.isfinite(s).all(-1) & torch.isfinite(a_exec).all(-1) & torch.isfinite(r)
+        if self.depth:
+            # terminal 只有末态。复用槽位时清掉旧的可采样标记。
+            self.ready[env_ids, p] = False
+            if servo is not None:
+                response, started, ctrl = servo
+                self.response[env_ids, p] = response
+                self.ctrl[env_ids, p] = ctrl
+                self.started[env_ids, p] = started
+                ok = torch.isfinite(response).all((1, 2)) & torch.isfinite(ctrl).all((1, 2))
+                ok &= torch.isfinite(xi).all(-1) & (started == ~ep_start)
+                self.valid[env_ids, p] &= ok
+                # 首帧可用真实首令回填。外力切断或无效行之后重新积累完整历史。
+                count = torch.where(ep_start, self.depth, self.streak[env_ids])
+                good = self.valid[env_ids, p] & ~self.cut[env_ids, p] & ~terminal
+                self.ready[env_ids, p] = good & (count >= self.depth)
+                self.streak[env_ids] = torch.where(good, count + 1, 0)
+            else:
+                self.valid[env_ids, p] &= terminal
+                self.streak[env_ids] = 0
         self.ptr[env_ids] = (p + 1) % self.T
         self.total_rows += int(env_ids.numel())
 
@@ -117,7 +150,22 @@ class ReplayBuffer:
         t = torch.arange(self.T, device=self.device)[None, :]
         dist_to_ptr = (self.ptr[:, None] - t - 1) % self.T  # rows strictly before ptr: 0 = newest
         ok &= dist_to_ptr >= k
+        if self.depth:
+            ok &= self.ready & (dist_to_ptr < self.T - self.depth)
         return ok
+
+    def _servo_start(self, e, t):
+        if not self.depth:
+            return None
+        # 只向过去取命令，跨回合部分用本回合第一条命令回填。
+        tt = (t[:, None] + torch.arange(-self.depth, 0, device=self.device)) % self.T
+        same = self.ep_id[e[:, None], tt] == self.ep_id[e, t, None]
+        first = same.long().argmax(1, keepdim=True)
+        tt = torch.where(same, tt, tt.gather(1, first))
+        history = self.a_exec[e[:, None], tt]
+        valid = self.started[e, t, None]
+        history = torch.where(valid[..., None], history, 0.)
+        return ServoState(*self.response[e, t].unbind(1), valid, history)
 
     @torch.no_grad()
     def _sample_from_mask(self, mask: torch.Tensor, n: int) -> tuple[torch.Tensor, torch.Tensor]:
@@ -131,12 +179,17 @@ class ReplayBuffer:
         return idx // self.T, idx % self.T
 
     @torch.no_grad()
-    def sample_windows(self, n: int, k: int) -> WindowBatch:
-        e, t = self._sample_from_mask(self.window_mask(k), n)
+    def sample_windows(self, n: int, k: int, *, rows=None) -> WindowBatch:
+        mask = self.window_mask(k)
+        if rows is not None:
+            mask &= rows
+        e, t = self._sample_from_mask(mask, n)
         offs = torch.arange(k + 1, device=self.device)
         tt = (t[None, :] + offs[:, None]) % self.T  # (k+1, n)
         ee = e[None, :].expand(k + 1, n)
         return WindowBatch(
+            servo=self._servo_start(e, t),
+            ctrl=self.ctrl[ee[:-1], tt[:-1]] if self.depth else None,
             states=self.s[ee, tt],
             a_exec=self.a_exec[ee[:-1], tt[:-1]],
             a_clean=self.a[ee[:-1], tt[:-1]],
@@ -153,6 +206,8 @@ class ReplayBuffer:
         t_idx = torch.arange(self.T, device=self.device)[None, :]
         dist_to_ptr = (self.ptr[:, None] - t_idx - 1) % self.T
         mask &= dist_to_ptr < self.T - hist - 1  # keep history rows from being overwritten underneath
+        if self.depth:
+            mask &= self.ready & (dist_to_ptr < self.T - self.depth)
         e, t = self._sample_from_mask(mask, n)
         offs = torch.arange(hist, device=self.device) - (hist - 1)  # -(hist-1) .. 0
         tt = (t[None, :] + offs[:, None]) % self.T  # (hist, n)
@@ -169,6 +224,7 @@ class ReplayBuffer:
         hist_actions = torch.where(prev_ok[..., None], self.a[ee, tprev], torch.zeros_like(self.a[ee, tprev]))
         del pos
         return StartBatch(
+            servo=self._servo_start(e, t),
             state=self.s[e, t],
             xi=self.xi[e, t],
             immune=self.immune[e, t],

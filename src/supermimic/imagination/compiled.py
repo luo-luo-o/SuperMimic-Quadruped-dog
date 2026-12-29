@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import torch
 
+from supermimic.robots.servo_transition import effective_action, servo_step
 from supermimic.world_model.heads import ReferenceFrame
 from supermimic.world_model.world_model import WorldModel
 
@@ -36,9 +37,13 @@ class ImagStep:
             mode = None if compile_mode == "default" else compile_mode
             self._fn = torch.compile(self._step, mode=mode, dynamic=False)
 
-    def _step(self, s, a, a_prev, xi, immune, ref_body_pos, ref_body_quat, ref_body_lin, ref_body_ang, ref_root_pos, ref_root_quat, ref_joint_pos, ref_joint_vel):
+    def _step(self, s, a, a_prev, xi, immune, ref_body_pos, ref_body_quat, ref_body_lin, ref_body_ang, ref_root_pos, ref_root_quat, ref_joint_pos, ref_joint_vel, servo):
         ref = ReferenceFrame(ref_body_pos, ref_body_quat, ref_body_lin, ref_body_ang, ref_root_pos, ref_root_quat, ref_joint_pos, ref_joint_vel)
-        s_next = self.wm.step(s, a, xi)
+        wm_action = a
+        if servo is not None:
+            servo, ctrl = servo_step(servo, a, xi, self.q0)
+            wm_action = effective_action(ctrl, self.q0)
+        s_next = self.wm.step(s, wm_action, xi)
         bodies = self.wm.heads.robot_bodies(s_next)
         terms = self.wm.heads.reward(s_next, a, a_prev, ref, bodies, xi=xi)
         r = terms["total"]
@@ -47,7 +52,8 @@ class ImagStep:
         obs_clean = self.wm.heads.observation(s_next, a, xi)
         ai = self.wm.heads.anchor_index
         anchor_pose = torch.cat([bodies["pos"][..., ai, :], bodies["quat"][..., ai, :]], dim=-1)  # (n, 7)
-        return s_next, r, term_vec, logits, obs_clean, anchor_pose
+        result = (s_next, r, term_vec, logits, obs_clean, anchor_pose)
+        return result if servo is None else (*result, servo)
 
-    def __call__(self, s, a, a_prev, xi, immune, ref: ReferenceFrame):
-        return self._fn(s, a, a_prev, xi, immune, ref.body_pos_w, ref.body_quat_w, ref.body_lin_vel_w, ref.body_ang_vel_w, ref.root_pos_w, ref.root_quat_w, ref.joint_pos, ref.joint_vel)
+    def __call__(self, s, a, a_prev, xi, immune, ref: ReferenceFrame, servo=None):
+        return self._fn(s, a, a_prev, xi, immune, ref.body_pos_w, ref.body_quat_w, ref.body_lin_vel_w, ref.body_ang_vel_w, ref.root_pos_w, ref.root_quat_w, ref.joint_pos, ref.joint_vel, servo)

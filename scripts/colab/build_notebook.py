@@ -205,6 +205,7 @@ DRIVE_ROOT = Path("/content/drive/MyDrive/supermimic")
 RUN_NAME = "dog_colab_v1"   # 断连重跑保持同名即自动从 Release/Drive 恢复 ckpt_latest.pt
 PRESET = "auto"             # 可选: auto / g4 / a100-40g / a100-80g / l4 / h100 / t4-smoke
 DOG_PROFILE = "baseline"    # 可选: baseline / timing / servo
+DOG_WM_INPUT = "raw"        # B0 用 raw，B1 用 servo 并设置 DOG_PROFILE = "servo"
 DOG_DELAY_MS = ""           # 单一总延迟（ms，如 "100" 或 "50,100"）；留空按 profile 默认值
 TOTAL_ITERATIONS = 10000    # 初版建议 10000；完整满训 50000
 CHECKPOINT_INTERVAL = 2000  # 每隔多少步自动落盘并回传至私有 Release / Drive
@@ -281,6 +282,7 @@ cmd = [
     "--preset", PRESET,
     "--storage", STORAGE_MODE,
     "--dog-profile", DOG_PROFILE,
+    "--dog-wm-input", DOG_WM_INPUT,
     "--total-iterations", str(TOTAL_ITERATIONS),
     "--checkpoint-interval", str(CHECKPOINT_INTERVAL),
     "--max-hours", str(MAX_HOURS),

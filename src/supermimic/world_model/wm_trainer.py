@@ -8,6 +8,7 @@ import torch
 
 from supermimic.data.replay_buffer import ReplayBuffer, WindowBatch
 from supermimic.envs.mdp.motion_library import MotionLibrary
+from supermimic.robots.servo_transition import effective_action, servo_step
 from supermimic.training.distributed import allreduce_grads
 from supermimic.world_model.heads import ReferenceFrame
 from supermimic.world_model.world_model import WorldModel
@@ -45,6 +46,19 @@ class WorldModelTrainer:
         for g in self.opt.param_groups:
             g["lr"] = lr
 
+    def inputs(self, w: WindowBatch, *, rebuild=False):
+        if w.servo is None:
+            return w.a_exec
+        home = self.lib.default_joint_pos
+        if not rebuild:
+            return effective_action(w.ctrl, home)
+        state = w.servo
+        actions = []
+        for action in w.a_exec:
+            state, ctrl = servo_step(state, action, w.xi, home)
+            actions.append(effective_action(ctrl, home))
+        return torch.stack(actions)
+
     def loss_on(self, w: WindowBatch):
         k, n = w.frame.shape
         flat = w.frame.reshape(-1)
@@ -54,7 +68,7 @@ class WorldModelTrainer:
         for j in range(k):
             sl = slice(j * n, (j + 1) * n)
             refs.append(ReferenceFrame(None if body_pos is None else body_pos[sl], None, None, None, r.root_pos_w[sl], r.root_quat_w[sl]))
-        return self.wm.window_loss(w.states, w.a_exec, w.xi, w.done, refs, w.immune)
+        return self.wm.window_loss(w.states, self.inputs(w), w.xi, w.done, refs, w.immune)
 
     def update(self, buffer: ReplayBuffer) -> dict[str, float]:
         agg: dict[str, torch.Tensor] = {}
@@ -65,7 +79,7 @@ class WorldModelTrainer:
             if not torch.isfinite(loss):
                 self.nan_skips += 1
                 if self.nan_skips == 1:
-                    torch.save({"states": w.states, "a_exec": w.a_exec, "xi": w.xi, "done": w.done, "frame": w.frame}, self.dump_path)
+                    torch.save({"states": w.states, "a_exec": w.a_exec, "ctrl": w.ctrl, "servo": w.servo, "xi": w.xi, "done": w.done, "frame": w.frame}, self.dump_path)
                     print(f"[WARN] non-finite world-model loss; batch dumped to {self.dump_path}")
                 continue
             loss.backward()
@@ -85,4 +99,4 @@ class WorldModelTrainer:
     def online_error(self, buffer: ReplayBuffer, n: int = 1024, k: int = 8) -> torch.Tensor:
         """k-step open-loop error on (recent) replay windows; (k,) tensor."""
         w = buffer.sample_windows(n, k)
-        return self.wm.rollout_error(w.states, w.a_exec, w.xi)
+        return self.wm.rollout_error(w.states, self.inputs(w, rebuild=True), w.xi)
