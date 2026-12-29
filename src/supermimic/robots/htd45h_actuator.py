@@ -25,7 +25,33 @@ class Servo(Actuator):
         if self.response is not None:
             self.response.reset(env_ids)
 
+    def bind_episode_delay(self, ids):
+        if self.has_delay:
+            lo, hi = self.cfg.delay_min_lag, self.cfg.delay_max_lag
+            lags = torch.randint(lo, hi + 1, ids.shape, device=ids.device)
+            self.set_lags(lags, ids)
+
+    def bind_physics_clock(self, env):
+        self.clock = env
+        self.last_step = env._sim_step_counter
+
+    def apply_delay(self, cmd):
+        # mjlab 在积分前递增计数。复位刷新也会写全批 ctrl，不能消耗队列。
+        if hasattr(self, "clock"):
+            step = self.clock._sim_step_counter
+            self.refresh = step == self.last_step
+            if self.refresh:
+                return cmd
+            if step != self.last_step + 1:
+                raise RuntimeError("Discontinuous servo physics clock")
+            self.last_step = step
+        return super().apply_delay(cmd)
+
     def compute(self, cmd):
+        if getattr(self, "refresh", False):
+            if self.response.valid is None:
+                return cmd.pos
+            return torch.where(self.response.valid, self.response.output, cmd.pos)
         if self.response is None:
             return cmd.position_target
         return self.response.step(cmd.position_target, cmd.pos)

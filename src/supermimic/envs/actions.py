@@ -25,6 +25,9 @@ class NoisyJointPositionAction(JointPositionAction):
         super().__init__(cfg, env)
         self._executed_raw = torch.zeros_like(self._raw_actions)
         self.noise_std = float(cfg.noise_std)
+        for act in self._entity.actuators:
+            if hasattr(act, "bind_physics_clock"):
+                act.bind_physics_clock(env)
 
     @property
     def executed_raw(self) -> torch.Tensor:

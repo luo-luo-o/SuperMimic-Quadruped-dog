@@ -42,6 +42,7 @@ from supermimic.envs.mdp import rewards as sm_rewards
 from supermimic.envs.mdp import terminations as sm_term
 from supermimic.envs.mdp.commands import MultiClipMotionCommandCfg
 from supermimic.robots import RobotSpec, get_robot_spec
+from supermimic.robots.htd45h import profile
 
 
 class QuietSimulationCfg(SimulationCfg):
@@ -209,7 +210,8 @@ def make_env_cfg(a: SuperMimicEnvCfgArgs) -> ManagerBasedRlEnvCfg:
                 "shared_random": True,
             },
         )
-        if d.action_delay_substeps[1] > 0:
+        # 舵机在参考初态写入后的最后一次 reset 之后自行绑定延迟。
+        if d.action_delay_substeps[1] > 0 and not (spec.name == "dog" and profile() == "servo"):
             # One command lag per episode (xi entry); the actuator cfg holds it (delay_hold_prob=1.0).
             events["action_delay"] = EventTermCfg(mode="reset", func=sm_events.action_delay, params={"lag_range": d.action_delay_substeps})
     else:
