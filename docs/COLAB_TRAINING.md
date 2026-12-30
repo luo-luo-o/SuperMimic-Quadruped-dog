@@ -50,6 +50,7 @@ MyDrive/supermimic/
 - 数据集与脚本 Release：`dataset-dog-v1`（含 `dog_npz.tar`、`dog_npz.tar.sha256`、`run_colab_train.py`、`supermimic_dog_colab_train.ipynb`）
 - 每次训练产物 Release：`run-<run_name>`（训练期间每 2,000 步后台自动同步 `ckpt_*.pt`、`ckpt_latest.pt` 与 `train_colab.log`，结束时同步最终权重与 `colab_run_meta.json`，下次同名重跑自动拉取 `ckpt_latest.pt` 续训）
 - 凭据配置：在 GitHub 创建单仓 Fine-grained PAT（仅授权 `luo-luo-o/dog-colab-artifacts` 的 `Contents: Read and write`），一次性粘贴到 Colab 左侧栏 **Secret（钥匙图标）**，名称填 `DOG_ARTIFACT_GH_TOKEN`，打开「笔记本访问权限」。脚本通过环境变量读取 Token，**不在命令行、日志或元数据中打印 Token**。
+- 配套无人值守 Agent 巡检、抢卡、队列续训与收尾提示词模板见：[COLAB_AGENT_PROMPT.md](COLAB_AGENT_PROMPT.md)。
 
 ---
 
